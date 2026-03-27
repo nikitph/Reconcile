@@ -148,7 +148,8 @@ def create_building_permit_system(database_url: str | None = None) -> "SystemWra
     ], ["project_name", "project_type", "estimated_cost", "status"])
 
     sys.register_role("intake_clerk", [
-        "view", "transition:FEE_PENDING", "transition:REJECTED", "transition:DRAFT",
+        "view", "transition:FEE_PENDING", "transition:UNDER_REVIEW",
+        "transition:REJECTED", "transition:DRAFT",
     ])
 
     sys.register_role("zoning_officer", [
