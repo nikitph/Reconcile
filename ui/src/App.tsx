@@ -39,7 +39,11 @@ function App() {
   useEffect(() => {
     fetch(`${API}/api/spec`).then(r => r.json()).then((s: Spec) => {
       setSpec(s);
-      if (s.types.length > 0) setResourceType(s.types[0].name);
+      // Default to the type with the most states (the primary domain type)
+      if (s.types.length > 0) {
+        const primary = s.types.reduce((a, b) => a.states.length >= b.states.length ? a : b);
+        setResourceType(primary.name);
+      }
     }).catch(() => {});
   }, []);
 
@@ -66,17 +70,19 @@ function App() {
   }, [resourceType, tick]);
 
   const runLifecycle = async () => {
-    if (!spec || !resourceType) return;
+    if (!spec) return;
     setRunning(true);
     setLog([]);
 
-    const typeSpec = spec.types.find(t => t.name === resourceType);
-    if (!typeSpec) { setRunning(false); return; }
+    // Always run on the primary type (most states)
+    const typeSpec = spec.types.reduce((a, b) => a.states.length >= b.states.length ? a : b);
+    const primaryType = typeSpec.name;
+    setResourceType(primaryType);
 
     addLog(`System: ${typeSpec.states.length} states, ${typeSpec.transitions.length} transitions, ${spec.policy_count} policies`);
 
     // Create supporting resources if needed
-    const otherTypes = spec.types.filter(t => t.name !== resourceType);
+    const otherTypes = spec.types.filter(t => t.name !== primaryType);
     const supportIds: Record<string, string> = {};
     for (const t of otherTypes) {
       const res = await fetch(`${API}/api/${t.name}`, {
@@ -110,7 +116,7 @@ function App() {
       createData[`${tname}_id`] = tid;
     }
 
-    const createRes = await fetch(`${API}/api/${resourceType}`, {
+    const createRes = await fetch(`${API}/api/${primaryType}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data: createData, actor: 'system', authority_level: 'SYSTEM' }),
     });
@@ -118,7 +124,7 @@ function App() {
     if (!created.id) { addLog(`✗ Create failed: ${JSON.stringify(created)}`); setRunning(false); return; }
     const rid = created.id;
     setSelected(rid);
-    addLog(`✓ Created ${resourceType}: ${rid.slice(0, 8)} (${created.state})`);
+    addLog(`✓ Created ${primaryType}: ${rid.slice(0, 8)} (${created.state})`);
     refresh();
     await delay(500);
 
@@ -128,7 +134,7 @@ function App() {
     const maxSteps = 30;
 
     while (steps < maxSteps) {
-      const checkRes = await fetch(`${API}/api/${resourceType}/${rid}`);
+      const checkRes = await fetch(`${API}/api/${primaryType}/${rid}`);
       const current = await checkRes.json();
 
       if (visited.has(current.state) && current.state !== typeSpec.states[0]) {
@@ -142,7 +148,7 @@ function App() {
       for (const tryRole of roles) {
         let projRes;
         try {
-          projRes = await fetch(`${API}/api/interface/${resourceType}/${rid}?role=${tryRole}`);
+          projRes = await fetch(`${API}/api/interface/${primaryType}/${rid}?role=${tryRole}`);
           if (!projRes.ok) continue;
         } catch { continue; }
         const proj = await projRes.json();
@@ -156,7 +162,7 @@ function App() {
         setRole(tryRole);
         addLog(`→ ${tryRole}: ${current.state} → ${action.action}`);
 
-        const actRes = await fetch(`${API}/api/interface/${resourceType}/${rid}/action`, {
+        const actRes = await fetch(`${API}/api/interface/${primaryType}/${rid}/action`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: action.action, actor: `${tryRole}-1`, role: tryRole, authority_level: 'HUMAN' }),
         });
@@ -196,7 +202,7 @@ function App() {
       steps++;
 
       // Check if we reached terminal
-      const finalCheck = await fetch(`${API}/api/${resourceType}/${rid}`);
+      const finalCheck = await fetch(`${API}/api/${primaryType}/${rid}`);
       const finalState = await finalCheck.json();
       if (typeSpec.transitions.filter(t => t.from === finalState.state).length === 0) {
         addLog(`\n🏁 No outbound transitions from ${finalState.state}`);
@@ -205,7 +211,7 @@ function App() {
     }
 
     // Final summary
-    const auditRes = await fetch(`${API}/api/${resourceType}/${rid}/audit`);
+    const auditRes = await fetch(`${API}/api/${primaryType}/${rid}/audit`);
     const audit = await auditRes.json();
     addLog(`\n📋 ${audit.length} audit records:`);
     for (const a of audit.slice(-10)) {
