@@ -14,18 +14,21 @@ single kernel that enforces:
 - controller automation
 - agent recommendations
 
+Detailed theory can be found here - [view.pdf](https://github.com/user-attachments/files/26300601/view.pdf)
+
+
 It ships as a Python package backed by a Rust core.
 
 ## Install
 
 ```bash
-pip install reconcile
+pip install reconcile-framework
 ```
 
 For the HTTP adapters:
 
 ```bash
-pip install "reconcile[api]"
+pip install "reconcile-framework[api]"
 ```
 
 ## A 50-Line Enterprise System
